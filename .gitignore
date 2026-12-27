@@ -1,0 +1,12 @@
+# Maven
+target/
+*.versionsBackup
+pom.xml.releaseBackup
+release.properties
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
