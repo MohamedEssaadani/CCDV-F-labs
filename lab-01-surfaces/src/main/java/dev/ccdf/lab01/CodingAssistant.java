@@ -65,7 +65,14 @@ public class CodingAssistant {
                 .messages(history)
                 .build();
 
-        Message reply = client.messages().create(params);
+        Message reply;
+        try {
+            reply = client.messages().create(params);
+        } catch (RuntimeException e) {
+            // A failed call must leave the history unchanged, so drop the message added above.
+            history.removeLast();
+            throw e;
+        }
         turn++;
 
         String text = reply.content().stream()
