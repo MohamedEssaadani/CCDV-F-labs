@@ -5,3 +5,5 @@ claude:
   max-retries: 3
   # Covers the whole call, including reading the stream to its end.
   timeout: 60s
+  # How long the browser connection stays open. Longer than the call, so a queued turn can still finish.
+  sse-timeout: 5m
