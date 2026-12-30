@@ -4,12 +4,15 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.core.ObjectMappers;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.AnthropicIoException;
+import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.RawMessageStreamEvent;
+import com.anthropic.models.messages.TextBlockParam;
 import com.anthropic.services.blocking.MessageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ByteArrayResource;
 
 import java.io.IOException;
@@ -22,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -84,9 +88,95 @@ class ChatServiceTest {
         assertEquals(new ChatService.Result("end_turn", true), result);
         assertEquals(List.of("Hel", "lo"), deltas);
         assertEquals(
-                List.of(MessageParam.ofUser("Hi"),
-                        MessageParam.ofAssistant("Hello")),
+                List.of(MessageParam.ofUserOfContentBlockParams(List.of(block("Hi"))),
+                        MessageParam.ofAssistantOfContentBlockParams(List.of(block("Hello")))),
                 service.history());
+    }
+
+    @Test
+    void marksOnlyTheSystemPromptWhenTheHistoryIsEmpty() {
+        completeTurn("Hi", "Hello");
+
+        MessageCreateParams request = requests(1).getFirst();
+        assertSystemMarked(request);
+        assertEquals(List.of("Hi"), texts(request));
+        assertEquals(List.of(false), marks(request));
+    }
+
+    @Test
+    void marksTheEndOfTheHistoryButNotTheNewQuestion() {
+        completeTurn("Q1", "A1");
+        completeTurn("Q2", "A2");
+
+        MessageCreateParams request = requests(2).getLast();
+        assertSystemMarked(request);
+        assertEquals(List.of("Q1", "A1", "Q2"), texts(request));
+        assertEquals(List.of(false, true, false), marks(request));
+    }
+
+    @Test
+    void movesTheHistoryBreakpointToTheNewestAnswer() {
+        completeTurn("Q1", "A1");
+        completeTurn("Q2", "A2");
+        completeTurn("Q3", "A3");
+
+        MessageCreateParams request = requests(3).getLast();
+        assertSystemMarked(request);
+        assertEquals(List.of("Q1", "A1", "Q2", "A2", "Q3"), texts(request));
+        assertEquals(List.of(false, false, false, true, false), marks(request));
+        // The stored history itself has no markers.
+        assertTrue(service.history().stream()
+                .allMatch(message -> onlyBlock(message).cacheControl().isEmpty()));
+    }
+
+    @Test
+    void keepsTheHistoryBreakpointInPlaceAfterAFailedTurn() {
+        completeTurn("Q1", "A1");
+        streamReturns(Stream.of(text("lost")));
+        assertThrows(IllegalStateException.class, () -> service.chat("Q2", deltas::add));
+        completeTurn("Q3", "A3");
+
+        MessageCreateParams request = requests(3).getLast();
+        assertEquals(List.of("Q1", "A1", "Q3"), texts(request));
+        assertEquals(List.of(false, true, false), marks(request));
+    }
+
+    private void completeTurn(String question, String answer) {
+        streamReturns(Stream.of(text(answer), stopReason("end_turn"), messageStop()));
+        service.chat(question, deltas::add);
+    }
+
+    private List<MessageCreateParams> requests(int count) {
+        ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
+        verify(messages, times(count)).createStreaming(captor.capture());
+        return captor.getAllValues();
+    }
+
+    private static void assertSystemMarked(MessageCreateParams request) {
+        List<TextBlockParam> system = request.system().orElseThrow().asTextBlockParams();
+        assertEquals(1, system.size());
+        assertEquals("Be brief.", system.getFirst().text());
+        assertTrue(system.getFirst().cacheControl().isPresent());
+    }
+
+    private static TextBlockParam onlyBlock(MessageParam message) {
+        List<ContentBlockParam> blocks = message.content().asContentBlockParams();
+        assertEquals(1, blocks.size());
+        return blocks.getFirst().asText();
+    }
+
+    private static List<String> texts(MessageCreateParams request) {
+        return request.messages().stream().map(message -> onlyBlock(message).text()).toList();
+    }
+
+    private static List<Boolean> marks(MessageCreateParams request) {
+        return request.messages().stream()
+                .map(message -> onlyBlock(message).cacheControl().isPresent())
+                .toList();
+    }
+
+    private static ContentBlockParam block(String text) {
+        return ContentBlockParam.ofText(TextBlockParam.builder().text(text).build());
     }
 
     @SuppressWarnings("unchecked")

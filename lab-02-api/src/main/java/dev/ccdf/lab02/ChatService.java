@@ -2,10 +2,13 @@ package dev.ccdf.lab02;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.core.http.StreamResponse;
+import com.anthropic.models.messages.CacheControlEphemeral;
+import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.StopReason;
+import com.anthropic.models.messages.TextBlockParam;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +33,7 @@ public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final String VERSION_PREFIX = "version:";
+    private static final CacheControlEphemeral BREAKPOINT = CacheControlEphemeral.builder().build();
 
     private final AnthropicClient client;
     private final String model;
@@ -67,7 +71,7 @@ public class ChatService {
     public Result chat(String userText, Consumer<String> onDelta) {
         turnLock.lock();
         try {
-            return streamTurn(MessageParam.ofUser(userText), onDelta);
+            return streamTurn(userText, onDelta);
         } catch (RuntimeException e) {
             log.warn("Stream failed, nothing saved to the history", e);
             throw e;
@@ -80,15 +84,29 @@ public class ChatService {
         return List.copyOf(history);
     }
 
-    private Result streamTurn(MessageParam question, Consumer<String> onDelta) {
-        // The new question is only in the request for now, not in the history.
+    private Result streamTurn(String userText, Consumer<String> onDelta) {
+        // Caching matches the request prefix, in the order system then messages. There are two
+        // breakpoints: the system prompt, and the end of the saved history. The new question gets
+        // none. The breakpoint is put on a copy, so the stored history never collects markers.
         List<MessageParam> messages = new ArrayList<>(history);
+        if (!messages.isEmpty()) {
+            // The history always ends with an answer, which is a single text block.
+            TextBlockParam answerBlock = messages.getLast().content().asContentBlockParams().getLast().asText();
+            messages.set(messages.size() - 1,
+                    assistantMessage(answerBlock.toBuilder().cacheControl(BREAKPOINT).build()));
+        }
+        MessageParam question = MessageParam.ofUserOfContentBlockParams(
+                List.of(ContentBlockParam.ofText(textBlock(userText))));
+        // The new question is only in the request for now, not in the history.
         messages.add(question);
 
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(maxTokens)
-                .system(systemPrompt)
+                .systemOfTextBlockParams(List.of(TextBlockParam.builder()
+                        .text(systemPrompt)
+                        .cacheControl(BREAKPOINT)
+                        .build()))
                 .messages(messages)
                 .build();
 
@@ -126,12 +144,21 @@ public class ChatService {
         boolean saved = StopReason.END_TURN.equals(stopReason);
         if (saved) {
             history.add(question);
-            history.add(MessageParam.ofAssistant(answer.toString()));
+            history.add(assistantMessage(textBlock(answer.toString())));
             log.info("model={} prompt={} stop_reason={}", model, promptVersion, reason);
         } else {
             log.warn("Nothing saved to the history: model={} prompt={} stop_reason={}",
                     model, promptVersion, reason);
         }
         return new Result(reason, saved);
+    }
+
+    // Messages are always sent as block lists, so one looks the same when new and when in history.
+    private static TextBlockParam textBlock(String text) {
+        return TextBlockParam.builder().text(text).build();
+    }
+
+    private static MessageParam assistantMessage(TextBlockParam block) {
+        return MessageParam.ofAssistantOfContentBlockParams(List.of(ContentBlockParam.ofText(block)));
     }
 }
