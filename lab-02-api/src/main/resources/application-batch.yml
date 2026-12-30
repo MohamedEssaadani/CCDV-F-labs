@@ -1,0 +1,4 @@
+# A batch run serves no requests: without a web server, the application exits when the run ends.
+spring:
+  main:
+    web-application-type: none

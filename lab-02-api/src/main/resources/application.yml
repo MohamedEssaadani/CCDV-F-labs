@@ -7,3 +7,9 @@ claude:
   timeout: 60s
   # How long the browser connection stays open. Longer than the call, so a queued turn can still finish.
   sse-timeout: 5m
+  # Used only with the "batch" profile.
+  batch:
+    questions-file: classpath:prompts/batch-questions.md
+    poll-interval: 30s
+    # A batch can take up to 24 hours. After this wait it is left running on the server.
+    max-wait: 1h
