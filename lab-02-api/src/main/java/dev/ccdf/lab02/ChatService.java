@@ -17,7 +17,6 @@ import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -33,7 +32,6 @@ public class ChatService {
     }
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
-    private static final String VERSION_PREFIX = "version:";
     private static final CacheControlEphemeral BREAKPOINT = CacheControlEphemeral.builder().build();
 
     private final AnthropicClient client;
@@ -53,14 +51,9 @@ public class ChatService {
         this.model = model;
         this.maxTokens = maxTokens;
 
-        String prompt = promptFile.getContentAsString(StandardCharsets.UTF_8);
-        String firstLine = prompt.lines().findFirst().orElse("");
-        if (!firstLine.startsWith(VERSION_PREFIX)) {
-            throw new IllegalStateException("Prompt file must start with a 'version:' line: " + promptFile);
-        }
-        this.promptVersion = firstLine.substring(VERSION_PREFIX.length()).strip();
-        // The version line is for our logs, so it is not sent to the model.
-        this.systemPrompt = prompt.substring(firstLine.length()).strip();
+        PromptFile prompt = PromptFile.read(promptFile);
+        this.promptVersion = prompt.version();
+        this.systemPrompt = prompt.text();
     }
 
     /**
