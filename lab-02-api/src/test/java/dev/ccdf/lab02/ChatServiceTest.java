@@ -12,7 +12,10 @@ import com.anthropic.models.messages.TextBlockParam;
 import com.anthropic.services.blocking.MessageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.ByteArrayResource;
 
 import java.io.IOException;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** The client is a mock, so no test calls the real API. */
+@ExtendWith(OutputCaptureExtension.class)
 class ChatServiceTest {
 
     private final MessageService messages = mock(MessageService.class);
@@ -139,6 +143,21 @@ class ChatServiceTest {
         MessageCreateParams request = requests(3).getLast();
         assertEquals(List.of("Q1", "A1", "Q3"), texts(request));
         assertEquals(List.of(false, true, false), marks(request));
+    }
+
+    @Test
+    void logsCacheUsageFromMessageStartEvenWhenTheStreamThenBreaks(CapturedOutput output) {
+        streamReturns(Stream.of(event("""
+                {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant",
+                 "model":"test-model","content":[],"stop_reason":null,"stop_sequence":null,
+                 "usage":{"input_tokens":7,"cache_creation_input_tokens":20,
+                          "cache_read_input_tokens":900,"output_tokens":1}}}
+                """)));
+
+        assertThrows(IllegalStateException.class, () -> service.chat("Hi", deltas::add));
+
+        assertTrue(output.getOut().contains(
+                "cache_creation_input_tokens=20 cache_read_input_tokens=900 input_tokens=7"));
     }
 
     private void completeTurn(String question, String answer) {

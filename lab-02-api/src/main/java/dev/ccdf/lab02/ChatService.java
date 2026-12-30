@@ -9,6 +9,7 @@ import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.TextBlockParam;
+import com.anthropic.models.messages.Usage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -120,6 +121,8 @@ public class ChatService {
             while (events.hasNext()) {
                 RawMessageStreamEvent event = events.next();
 
+                // Logged as soon as it arrives, so a turn that fails later still shows it.
+                event.messageStart().ifPresent(start -> logUsage(start.message().usage()));
                 event.contentBlockDelta()
                         .flatMap(block -> block.delta().text())
                         .ifPresent(delta -> {
@@ -151,6 +154,16 @@ public class ChatService {
                     model, promptVersion, reason);
         }
         return new Result(reason, saved);
+    }
+
+    // input_tokens counts only what comes after the last breakpoint, not what was cached.
+    private void logUsage(Usage usage) {
+        log.info("model={} prompt={} cache_creation_input_tokens={} cache_read_input_tokens={} input_tokens={}",
+                model,
+                promptVersion,
+                usage.cacheCreationInputTokens().orElse(0L),
+                usage.cacheReadInputTokens().orElse(0L),
+                usage.inputTokens());
     }
 
     // Messages are always sent as block lists, so one looks the same when new and when in history.
