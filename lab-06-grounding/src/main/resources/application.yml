@@ -5,3 +5,9 @@ claude:
   max-retries: 3
   timeout: 60s
   classify-prompt-file: classpath:prompts/classify.md
+  policies-file: classpath:policies/bank-policies.md
+  retriever:
+    # A paragraph is relevant if it shares at least this many words with the question.
+    min-score: 1
+    # At most this many paragraphs are sent to the model.
+    max-chunks: 4
