@@ -5,6 +5,7 @@ claude:
   max-retries: 3
   timeout: 60s
   classify-prompt-file: classpath:prompts/classify.md
+  ask-prompt-file: classpath:prompts/ask.md
   policies-file: classpath:policies/bank-policies.md
   retriever:
     # A paragraph is relevant if it shares at least this many words with the question.
