@@ -4,3 +4,4 @@ claude:
   max-tokens: 1024
   max-retries: 3
   timeout: 60s
+  classify-prompt-file: classpath:prompts/classify.md
