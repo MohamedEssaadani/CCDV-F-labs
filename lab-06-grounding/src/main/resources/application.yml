@@ -1,0 +1,6 @@
+claude:
+  model: claude-haiku-5-5
+  # Thinking counts against this limit too.
+  max-tokens: 1024
+  max-retries: 3
+  timeout: 60s
