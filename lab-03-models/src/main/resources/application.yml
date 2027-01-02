@@ -7,6 +7,9 @@ claude:
   tickets-file: classpath:tickets.json
   judge:
     calibration-file: classpath:calibration.json
+    model: claude-sonnet-5-6
+    effort: medium
+    prompt-file: classpath:prompts/judge.md
   # Each run classifies all the tickets with one model at one effort level.
   runs:
     - model: claude-haiku-5-5

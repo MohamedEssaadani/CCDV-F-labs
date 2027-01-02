@@ -99,7 +99,7 @@ class Classifier {
         }
     }
 
-    private static boolean isApiError(AnthropicException e) {
+    static boolean isApiError(AnthropicException e) {
         if (e instanceof AnthropicIoException || e instanceof AnthropicRetryableException) {
             return true;
         }
