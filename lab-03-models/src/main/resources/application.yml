@@ -4,6 +4,7 @@ claude:
   max-retries: 3
   timeout: 60s
   classify-prompt-file: classpath:prompts/classify.md
+  tickets-file: classpath:tickets.json
   # Each run classifies all the tickets with one model at one effort level.
   runs:
     - model: claude-haiku-5-5
